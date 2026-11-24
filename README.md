@@ -71,21 +71,14 @@ The following commands are supported:
 * `clean` cleans the build output folder (`gbs.out`).
     * Uses same format as `config`.
 	* TODO: only clean specified configuration (`=<configuration>`).
-* `unittest=<args>` Runs built unittests.
-    * `args` are passed verbatim to the unittest executables.
+* `tests=<args>` Runs tests.
+    * `args` are passed verbatim to the test executable.
 * `get_cl=<compiler>:<major.minor.patch>` Downloads the compiler with at least the specified version. Supports clang and gcc.
 	* This also sets the compiler for subsequent commands, as if `cl=...` was used.
 * `enum_cl` Enumerates installed compilers.
 * `ide=<ide name>` Generates **tasks.vs.json** for the specified IDE.
     * Supported IDEs are `vscode` and `vs`.
 	* Example: `gbs ide=vs` will let a folder to be opened in Visual Studio and allow the user to right-click a folder and have several build options available, without needing a project or solution.
-* _TODO_ `new=<project_name>` Creates a new project with the specified name in the current directory.
-	* If no name is specified, the current directory name is used.
-    * The project will have the following structure:
-		* `src` - source files for main executeable
-		* `lib` - libraries
-		* `unittest` - unit tests
-		* `deps` - dependencies ?
 
 # Supported compilers
 The following compilers can be used by `gbs` to build `gbs`:
@@ -104,7 +97,6 @@ The following compilers can be used by `gbs` to build `gbs`:
 
 # Upcoming versions (not in a specific order)
 - Support package managers (vcpkg, conan, etc.)
-- Use GCC on WSL
 
 ## Todo
 - [x] Concurrent compilations of multiple different compilers. `cl=gcc,clang,msvc` compiles with all three compilers at once.

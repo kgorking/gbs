@@ -20,6 +20,16 @@
       ]
     },
     {
+      "name": "Everybody codes",
+      "type": "default",
+      "project": "CMakeLists.txt",
+      "currentDir": "E:\\source\\repos\\everybodycodes",
+      "projectTarget": "gbs.exe",
+      "args": [
+        "cl=clang config=debug,warnings build unittest"
+      ]
+    },
+    {
       "name": "Unittest sample project",
       "type": "default",
       "project": "CMakeLists.txt",
@@ -86,7 +96,7 @@
       "currentDir": "${workspaceRoot}",
       "projectTarget": "gbs.exe",
       "args": [
-        "clean cl=msvc config=debug,warnings build unittest"
+        "cl=msvc config=debug,warnings build unittest"
       ]
     },
     {

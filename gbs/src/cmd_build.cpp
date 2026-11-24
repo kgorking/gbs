@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 using namespace std::views;
@@ -28,9 +29,10 @@ constexpr std::array directories{ ".", "lib" /*, "tests" */ };
 template<typename R, typename T>
 concept range_of = std::ranges::range<R> && std::same_as<std::ranges::range_value_t<R>, T>;
 
-using imports_map = std::unordered_map<fs::path, import_set>;	// source -> {imports}
-using module_map = std::unordered_map<module_desc, fs::path>;	// import -> source
-using task_map = std::unordered_map<fs::path, task_ptr>;		// source -> task
+using imports_map = std::unordered_map<fs::path, import_set>;	          // source -> {imports}
+using module_map = std::unordered_map<module_desc, fs::path>;	          // import -> source
+using dependency_map = std::unordered_map<fs::path, source_dependency>;   // source -> parsed deps
+using effective_time_map = std::unordered_map<fs::path, fs::file_time_type>;
 
 // Task names must be unique across all compilers sharing the same graph.
 static fs::path make_task_name(fs::path const& prefix, fs::path const& name) {
@@ -66,11 +68,61 @@ static std::string to_upper(std::string const& cstr) {
 	return str;
 }
 
-static bool is_file_out_of_date(fs::path const& path, fs::path const& obj) {
-	if (!fs::exists(obj))
-		return true;
+static fs::file_time_type file_time_or_min(fs::path const& path) {
+	std::error_code ec;
+	if (!fs::exists(path, ec) || ec)
+		return fs::file_time_type::min();
+	return fs::last_write_time(path, ec);
+}
 
-	return (fs::last_write_time(obj) <= fs::last_write_time(path));
+static bool is_object_out_of_date(fs::path const& obj, fs::file_time_type const source_time) {
+	std::error_code ec;
+	if (!fs::exists(obj, ec) || ec)
+		return true;
+	return fs::last_write_time(obj, ec) <= source_time;
+}
+
+static void register_source_dependencies(compiler const& cl, fs::path const& path,
+	module_map& modmap, imports_map& impmap, dependency_map& depmap) {
+	source_dependency deps = extract_module_dependencies(cl, path);
+	if (deps.is_export())
+		modmap[deps.export_name] = path;
+	impmap[path].insert_range(deps.import_names);
+	depmap[path] = std::move(deps);
+}
+
+// A source is out of date when it or any module it imports (transitively)
+// is newer than its object. Module partitions are handled because the full
+// module name, including the partition, is the key in modmap.
+static fs::file_time_type compute_effective_source_time(fs::path const& path,
+	imports_map const& impmap, module_map const& modmap,
+	effective_time_map& cache, std::unordered_set<fs::path>& visiting) {
+	if (auto const it = cache.find(path); it != cache.end())
+		return it->second;
+
+	fs::file_time_type result = file_time_or_min(path);
+
+	// Guard against malformed circular module imports.
+	if (visiting.insert(path).second) {
+		if (auto const imp_it = impmap.find(path); imp_it != impmap.end()) {
+			for (module_desc const& imp : imp_it->second) {
+				if (auto const mod_it = modmap.find(imp); mod_it != modmap.end()) {
+					result = std::max(result, compute_effective_source_time(
+						mod_it->second, impmap, modmap, cache, visiting));
+				}
+			}
+		}
+		visiting.erase(path);
+	}
+
+	cache[path] = result;
+	return result;
+}
+
+static fs::file_time_type effective_time_for(fs::path const& path, effective_time_map const& times) {
+	if (auto const it = times.find(path); it != times.end())
+		return it->second;
+	return file_time_or_min(path);
 }
 
 static bool is_valid_sourcefile(fs::path const& file) {
@@ -160,17 +212,20 @@ static void create_module_map_file(context const& ctx, compiler const& cl, modul
 }
 
 // Create the object list file
-static std::pair<fs::path, fs::file_time_type> create_object_file_list(context const& ctx, compiler const& cl, auto const& name, std::ranges::range auto& paths) {
+static std::pair<fs::path, fs::file_time_type> create_object_file_list(context const& ctx, compiler const& cl, auto const& name, std::ranges::range auto& paths, effective_time_map const& effective_times) {
 	fs::path objlist_name = (ctx.output_dir(cl) / name).concat("_OBJLIST");
 	std::ofstream objlist(objlist_name);
 	fs::file_time_type latest_source_time = fs::file_time_type::min();
 
 	for(fs::path const& src : paths) {
+		// The main source is linked directly, but its timestamp (and module
+		// dependency timestamps) must still trigger a relink.
+		latest_source_time = std::max(latest_source_time, effective_time_for(src, effective_times));
+
 		// Don't include the main source file in the object list, as it contains the 'main' function.
 		if (src.filename().stem() == name)
 			continue;
 
-		latest_source_time = std::max(latest_source_time, fs::last_write_time(src));
 		fs::path const obj = get_object_filepath(src, ctx, cl);
 		objlist << obj.generic_string() << ' ';
 	}
@@ -179,17 +234,12 @@ static std::pair<fs::path, fs::file_time_type> create_object_file_list(context c
 	return { objlist_name, latest_source_time };
 }
 
-static task_ptr create_build_task(context const& ctx, compiler const& cl, task_graph& tg, fs::path const& prefix, fs::path const& path, module_map& modmap, imports_map& impmap, std::string_view defines = {}) {
+static task_ptr create_build_task(context const& ctx, compiler const& cl, task_graph& tg, fs::path const& prefix, fs::path const& path, effective_time_map const& effective_times, std::string_view defines = {}) {
 	if (!is_valid_sourcefile(path) || !should_include(ctx, path))
 		return {};
 
-	source_dependency const deps = extract_module_dependencies(cl, path);
-	if (deps.is_export())
-		modmap[deps.export_name] = path;
-	impmap[path].insert_range(deps.import_names);
-
 	fs::path const obj = get_object_filepath(path, ctx, cl);
-	if (is_file_out_of_date(path, obj)) {
+	if (is_object_out_of_date(obj, effective_time_for(path, effective_times))) {
 		return tg.create_task(make_task_name(prefix, path), make_build_job(ctx, cl, path, obj, defines));
 	}
 	return {};
@@ -253,12 +303,22 @@ static task_ptr create_executeable(context const& ctx, compiler const& cl, task_
 }
 
 static bool add_build_tasks(context& ctx, compiler const& cl, task_graph& graph, fs::path const& prefix) {
+	struct project_info {
+		fs::path dir;
+		bool is_lib = false;
+		fs::path name;
+		std::vector<fs::path> source_files;
+		std::vector<fs::path> test_files;
+		bool has_tests = false;
+	};
+
 	std::set<fs::path> libs;
 	module_map modmap;
 	imports_map impmap;
-	task_map tasks;
+	dependency_map depmap;
+	effective_time_map effective_times;
 
-	auto project_it = directories
+	auto project_dirs = directories
 		| filter([](std::string_view p) { return fs::exists(p); })
 		| transform([](std::string_view p) { return fs::directory_iterator(p, fs::directory_options::follow_directory_symlink); })
 		| join
@@ -266,7 +326,8 @@ static bool add_build_tasks(context& ctx, compiler const& cl, task_graph& graph,
 		| transform(&fs::directory_entry::path)
 		| transform(&fs::path::lexically_normal)
 		| filter(is_valid_project_name)
-		| filter(std::bind_front(&should_include, std::cref(ctx)));
+		| filter(std::bind_front(&should_include, std::cref(ctx)))
+		| std::ranges::to<std::vector>();
 	auto include_dirs_it = fs::recursive_directory_iterator(".", fs::directory_options::follow_directory_symlink)
 		| filter([](fs::directory_entry const& e) { return e.is_directory(); })
 		| transform(&fs::directory_entry::path)
@@ -274,27 +335,54 @@ static bool add_build_tasks(context& ctx, compiler const& cl, task_graph& graph,
 		| filter([](fs::path const& p) { return p.filename() == "inc" || p.filename() == "include"; })
 		| transform([&cl](fs::path const& p) { return cl.make_include_path(p); });
 
-	// Add the std module to the build
-	if (cl.std_module) {
-		if (task_ptr const std_module_task = create_build_task(ctx, cl, graph, prefix, *cl.std_module, modmap, impmap))
-			tasks[*cl.std_module] = std_module_task;
-	}
-	else {
+	// Register every module provider and importer before deciding what is stale.
+	if (cl.std_module)
+		register_source_dependencies(cl, *cl.std_module, modmap, impmap, depmap);
+	else
 		std::println("<gbs> warning: '{}' does not provide a standard library module, builds may fail if the standard library is used", cl.name_and_version);
+
+	std::vector<project_info> projects;
+	for (fs::path const& project_dir : project_dirs) {
+		project_info info;
+		info.dir = project_dir;
+		info.is_lib = *project_dir.begin() == "lib";
+		info.name = *std::next(project_dir.begin(), info.is_lib); // get_project_name
+
+		info.source_files = get_source_files(ctx, project_dir / "src") | std::ranges::to<std::vector>();
+		for (fs::path const& src : info.source_files)
+			register_source_dependencies(cl, src, modmap, impmap, depmap);
+
+		if (fs::exists(project_dir / "tests")) {
+			info.has_tests = true;
+			info.test_files = get_source_files(ctx, project_dir / "tests") | std::ranges::to<std::vector>();
+			for (fs::path const& src : info.test_files)
+				register_source_dependencies(cl, src, modmap, impmap, depmap);
+		}
+
+		projects.push_back(std::move(info));
 	}
+
+	// Fold imported module timestamps into each source's effective timestamp.
+	for (auto const& entry : depmap) {
+		std::unordered_set<fs::path> visiting;
+		effective_times[entry.first] = compute_effective_source_time(entry.first, impmap, modmap, effective_times, visiting);
+	}
+
+	// Add the std module to the build
+	if (cl.std_module)
+		create_build_task(ctx, cl, graph, prefix, *cl.std_module, effective_times);
 
 	// Create the barrier task for the 'lib' directory.
 	// Library projects will complete before this task, and all other projects will depend on this task.
 	task_ptr lib_barrier_task = graph.create_task(make_task_name(prefix, "lib"), task_true);
 
-	// Find all project directories and create build tasks for them
-	for (fs::path project_dir : project_it) {
-		bool const is_lib_path = *project_dir.begin() == "lib";
-		fs::path const project_name = *std::next(project_dir.begin(), is_lib_path); // get_project_name
+	for (project_info const& info : projects) {
+		fs::path const& project_dir = info.dir;
+		bool const is_lib_path = info.is_lib;
+		fs::path const& project_name = info.name;
 
 		// Create the object list file for the .lib file
-		auto source_files = get_source_files(ctx, project_dir / "src") | std::ranges::to<std::vector>();
-		auto const [objlist_name, latest_source_time] = create_object_file_list(ctx, cl, project_name, source_files);
+		auto const [objlist_name, latest_source_time] = create_object_file_list(ctx, cl, project_name, info.source_files, effective_times);
 
 		std::string const lib_base_name = is_lib_path && project_name.has_extension()
 			? project_name.extension().generic_string().substr(1)
@@ -339,24 +427,22 @@ static bool add_build_tasks(context& ctx, compiler const& cl, task_graph& graph,
 			export_define = to_upper(project_name.extension().generic_string().substr(1)) + "_EXPORTS";
 
 		// Find all source files and create build tasks for them
-		for (fs::path source_path : source_files) {
-			task_ptr task = create_build_task(ctx, cl, graph, prefix, source_path, modmap, impmap, export_define);
-			tasks[source_path] = task;
+		for (fs::path const& source_path : info.source_files) {
+			task_ptr const task = create_build_task(ctx, cl, graph, prefix, source_path, effective_times, export_define);
 			graph.add_dependency(task, project_link_task);
 		}
 
 		// Create tests
-		if (fs::exists(project_dir / "tests")) {
-			auto tests_files = get_source_files(ctx, project_dir / "tests") | std::ranges::to<std::vector>();
+		if (info.has_tests) {
 			std::string const test_name = "tests." + project_name.generic_string();
-			auto const [tests_objlist_name, _] = create_object_file_list(ctx, cl, test_name, tests_files);
+			auto const [tests_objlist_name, tests_latest_time] = create_object_file_list(ctx, cl, test_name, info.test_files, effective_times);
+			fs::file_time_type const tests_link_time = std::max(latest_source_time, tests_latest_time);
 
-			task_ptr tests_task = create_executeable(ctx, cl, graph, prefix, test_name, project_dir, objlist_name, latest_source_time, tests_objlist_name, false);
+			task_ptr const tests_task = create_executeable(ctx, cl, graph, prefix, test_name, project_dir, objlist_name, tests_link_time, tests_objlist_name, false);
 			ctx.add_unittest(ctx.output_dir(cl) / os_get_executable_name(ctx.get_target_os(), test_name), cl.wsl);
 
-			for (fs::path source_path : tests_files) {
-				task_ptr task = create_build_task(ctx, cl, graph, prefix, source_path, modmap, impmap);
-				tasks[source_path] = task;
+			for (fs::path const& source_path : info.test_files) {
+				task_ptr const task = create_build_task(ctx, cl, graph, prefix, source_path, effective_times);
 				graph.add_dependency(task, tests_task);
 			}
 		}
