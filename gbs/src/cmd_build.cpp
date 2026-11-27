@@ -142,8 +142,21 @@ static void create_response_file(context const& ctx, compiler const& cl, std::st
 }
 
 static fs::path get_object_filepath(fs::path const& path, context const& ctx, compiler const& cl) {
-	fs::path const obj = (ctx.output_dir(cl) / path.filename()).replace_extension("obj");
-	return obj;
+	// Flatten the source path so identically named files in different projects
+	// do not write to the same object file.
+	std::string obj_name;
+	for (auto const& component : path.lexically_normal().relative_path()) {
+		std::string const part = component.generic_string();
+		if (part.empty() || part == "." || part == "..")
+			continue;
+		if (!obj_name.empty())
+			obj_name += '_';
+		obj_name += part;
+	}
+
+	fs::path obj = obj_name;
+	obj.replace_extension("obj");
+	return ctx.output_dir(cl) / obj;
 }
 
 static auto make_build_job(context const& ctx, compiler const& cl, fs::path const& path, fs::path const& obj, std::string_view defines) {
@@ -206,7 +219,8 @@ static bool init_build(context& ctx, compiler const& cl) {
 static void create_module_map_file(context const& ctx, compiler const& cl, module_map const& modmap) {
 	std::ofstream modules(ctx.output_dir(cl) / "MODULES");
 	for (auto const& [module, path] : modmap) {
-		fs::path const bmi = (ctx.output_dir(cl) / path.filename()).replace_extension("pcm");
+		fs::path bmi = get_object_filepath(path, ctx, cl);
+		bmi.replace_extension("pcm");
 		modules << std::format("-fmodule-file={}=\"{}\"\n", module, bmi.generic_string());
 	}
 }
@@ -279,12 +293,11 @@ static task_ptr create_dynamic_lib(context const& ctx, compiler const& cl, task_
 		});
 }
 
-static task_ptr create_executeable(context const& ctx, compiler const& cl, task_graph& graph, fs::path const& prefix, std::string name, fs::path project_dir, fs::path objlist_name, fs::file_time_type latest_source_time, fs::path extra_objlist_name = {}, bool append_main_object = true) {
+static task_ptr create_executeable(context const& ctx, compiler const& cl, task_graph& graph, fs::path const& prefix, std::string name, fs::path project_dir, fs::path objlist_name, fs::file_time_type latest_source_time, fs::path main_obj = {}, fs::path extra_objlist_name = {}) {
 	std::string const out_dir = ctx.output_dir(cl).generic_string();
 	operating_system const target_os = ctx.get_target_os();
 
 	return graph.create_task(make_task_name(prefix, project_dir), [=] {
-		std::string const main_obj_name = (fs::path{ out_dir } / name).replace_extension("obj").generic_string();
 		std::string const exe_name = os_get_executable_name(target_os, name);
 
 		auto const exe_path = fs::path{ out_dir } / exe_name;
@@ -295,8 +308,8 @@ static task_ptr create_executeable(context const& ctx, compiler const& cl, task_
 		std::string obj_resp = std::format(" @{}", objlist_name.generic_string());
 		if (!extra_objlist_name.empty())
 			obj_resp += std::format(" @{}", extra_objlist_name.generic_string());
-		if (append_main_object)
-			obj_resp += std::format(" {}", main_obj_name);
+		if (!main_obj.empty())
+			obj_resp += std::format(" {}", main_obj.generic_string());
 		std::string const cmd = cl.create_link_command(exe_name, out_dir) + obj_resp + cl.create_link_library_list(out_dir) + cl.create_link_libraries(target_os);
 		return 0 == std::system(cmd.c_str());
 		});
@@ -359,7 +372,8 @@ static bool add_build_tasks(context& ctx, compiler const& cl, task_graph& graph,
 				register_source_dependencies(cl, src, modmap, impmap, depmap);
 		}
 
-		projects.push_back(std::move(info));
+		if (!info.source_files.empty() || info.has_tests)
+			projects.push_back(std::move(info));
 	}
 
 	// Fold imported module timestamps into each source's effective timestamp.
@@ -383,6 +397,8 @@ static bool add_build_tasks(context& ctx, compiler const& cl, task_graph& graph,
 
 		// Create the object list file for the .lib file
 		auto const [objlist_name, latest_source_time] = create_object_file_list(ctx, cl, project_name, info.source_files, effective_times);
+		project_type const type = get_project_type(project_dir);
+		bool const is_library = type == project_type::static_lib || type == project_type::dynamic_lib;
 
 		std::string const lib_base_name = is_lib_path && project_name.has_extension()
 			? project_name.extension().generic_string().substr(1)
@@ -390,7 +406,7 @@ static bool add_build_tasks(context& ctx, compiler const& cl, task_graph& graph,
 
 		task_ptr project_link_task;
 		// TODO merge
-		switch (get_project_type(project_dir)) {
+		switch (type) {
 		case project_type::static_lib:
 			project_link_task = create_static_lib(ctx, cl, graph, prefix, project_dir, objlist_name, latest_source_time, lib_base_name);
 			libs.insert(ctx.output_dir(cl) / os_get_static_library_name(ctx.get_target_os(), lib_base_name));
@@ -405,14 +421,23 @@ static bool add_build_tasks(context& ctx, compiler const& cl, task_graph& graph,
 			}
 			break;
 		case project_type::executable:
-			project_link_task = create_executeable(ctx, cl, graph, prefix, project_name.generic_string(), project_dir, objlist_name, latest_source_time);
+			{
+				fs::path main_obj;
+				for (fs::path const& src : info.source_files) {
+					if (src.filename().stem() == project_name) {
+						main_obj = get_object_filepath(src, ctx, cl);
+						break;
+					}
+				}
+				project_link_task = create_executeable(ctx, cl, graph, prefix, project_name.generic_string(), project_dir, objlist_name, latest_source_time, main_obj);
+			}
 			break;
 		case project_type::unknown:
 			// Stuff like headers-only libraries, etc. that don't have a 'src' directory
 			break;
 		}
 
-		if (is_lib_path) {
+		if (is_library) {
 			// This project must complete before the lib barrier
 			graph.add_dependency(project_link_task, lib_barrier_task);
 		}
@@ -427,8 +452,10 @@ static bool add_build_tasks(context& ctx, compiler const& cl, task_graph& graph,
 			export_define = to_upper(project_name.extension().generic_string().substr(1)) + "_EXPORTS";
 
 		// Find all source files and create build tasks for them
+		std::vector<task_ptr> source_tasks;
 		for (fs::path const& source_path : info.source_files) {
 			task_ptr const task = create_build_task(ctx, cl, graph, prefix, source_path, effective_times, export_define);
+			source_tasks.push_back(task);
 			graph.add_dependency(task, project_link_task);
 		}
 
@@ -438,8 +465,16 @@ static bool add_build_tasks(context& ctx, compiler const& cl, task_graph& graph,
 			auto const [tests_objlist_name, tests_latest_time] = create_object_file_list(ctx, cl, test_name, info.test_files, effective_times);
 			fs::file_time_type const tests_link_time = std::max(latest_source_time, tests_latest_time);
 
-			task_ptr const tests_task = create_executeable(ctx, cl, graph, prefix, test_name, project_dir, objlist_name, tests_link_time, tests_objlist_name, false);
+			task_ptr const tests_task = create_executeable(ctx, cl, graph, prefix, test_name, project_dir, objlist_name, tests_link_time, {}, tests_objlist_name);
 			ctx.add_unittest(ctx.output_dir(cl) / os_get_executable_name(ctx.get_target_os(), test_name), cl.wsl);
+
+			// A test executable links every library through LIBLIST.
+			graph.add_dependency(lib_barrier_task, tests_task);
+
+			// The tests exe links the project's object list directly, so it must
+			// wait for those objects as well as for the test sources.
+			for (task_ptr const& task : source_tasks)
+				graph.add_dependency(task, tests_task);
 
 			for (fs::path const& source_path : info.test_files) {
 				task_ptr const task = create_build_task(ctx, cl, graph, prefix, source_path, effective_times);

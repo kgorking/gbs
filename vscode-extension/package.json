@@ -1,0 +1,242 @@
+{
+  "name": "gbs-vscode",
+  "displayName": "GBS Build System",
+  "description": "Build, run and debug projects built with the Gorking Build System (gbs).",
+  "version": "0.1.0",
+  "publisher": "local",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Build Tools",
+    "Debuggers"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "GBS",
+      "properties": {
+        "gbs.executable": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the gbs executable. Supports ${workspaceFolder} and ${env:NAME}. Leave empty to auto-detect (GBS_BIN, out/build/x64-debug/gbs.exe, or PATH)."
+        },
+        "gbs.compiler": {
+          "type": "string",
+          "default": "msvc",
+          "description": "Initial compiler descriptor(s) used by cl=. Comma-separate multiple compilers (eg. msvc,clang:21.1.0,gcc/Ubuntu:16.2.0). Changed by 'GBS: Select compiler'."
+        },
+        "gbs.configurations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "debug",
+            "warnings"
+          ],
+          "description": "Initial response files used by config=. Changed by 'GBS: Select configurations'."
+        },
+        "gbs.runArguments": {
+          "type": "string",
+          "default": "",
+          "description": "Arguments passed to the selected executable."
+        },
+        "gbs.testArguments": {
+          "type": "string",
+          "default": "",
+          "description": "Arguments passed to the selected test executable(s)."
+        },
+        "gbs.problemMatcher": {
+          "type": "string",
+          "default": "",
+          "description": "Override the problem matcher used for gbs build tasks (eg. $msVC, $gcc, $clang). Empty picks one from the compiler."
+        },
+        "gbs.intellisense.autoConfigure": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically generate .vscode/c_cpp_properties.json from the selected gbs compiler/configuration and rebuild its module search paths."
+        },
+        "gbs.keybindings.f5": {
+          "type": "boolean",
+          "default": true,
+          "description": "Let F5 start debugging the selected gbs executable instead of VS Code's default debug action."
+        },
+        "gbs.debug.miDebuggerPath": {
+          "type": "string",
+          "default": "",
+          "description": "gdb/lldb path for cppdbg. Empty uses gdb.exe on Windows and /usr/bin/gdb elsewhere."
+        },
+        "gbs.debug.mimode": {
+          "type": "string",
+          "default": "",
+          "enum": [
+            "",
+            "gdb",
+            "lldb"
+          ],
+          "description": "MIMode for native cppdbg debugging. Empty uses gdb."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "gbs.build",
+        "title": "GBS: Build",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "gbs.rebuild",
+        "title": "GBS: Rebuild"
+      },
+      {
+        "command": "gbs.clean",
+        "title": "GBS: Clean"
+      },
+      {
+        "command": "gbs.buildAndTest",
+        "title": "GBS: Build & run all tests"
+      },
+      {
+        "command": "gbs.selectCompiler",
+        "title": "GBS: Select compiler..."
+      },
+      {
+        "command": "gbs.selectConfigurations",
+        "title": "GBS: Select configurations..."
+      },
+      {
+        "command": "gbs.configureIntellisense",
+        "title": "GBS: Configure C/C++ IntelliSense",
+        "icon": "$(symbol-color)"
+      },
+      {
+        "command": "gbs.selectExecutable",
+        "title": "GBS: Select executable..."
+      },
+      {
+        "command": "gbs.runExecutable",
+        "title": "GBS: Run selected executable"
+      },
+      {
+        "command": "gbs.runExecutableWithArgs",
+        "title": "GBS: Run selected executable with arguments..."
+      },
+      {
+        "command": "gbs.debug",
+        "title": "GBS: Debug selected executable"
+      },
+      {
+        "command": "gbs.debugWithArgs",
+        "title": "GBS: Debug selected executable with arguments..."
+      },
+      {
+        "command": "gbs.selectTests",
+        "title": "GBS: Select test(s)..."
+      },
+      {
+        "command": "gbs.runTests",
+        "title": "GBS: Run selected test(s)"
+      },
+      {
+        "command": "gbs.runTestsWithArgs",
+        "title": "GBS: Run selected test(s) with arguments..."
+      },
+      {
+        "command": "gbs.debugTests",
+        "title": "GBS: Debug a test..."
+      },
+      {
+        "command": "gbs.showMenu",
+        "title": "GBS: Show command menu"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "gbs.build",
+        "key": "F7",
+        "when": "gbs.active && !gbs.building"
+      },
+      {
+        "command": "gbs.debug",
+        "key": "F5",
+        "when": "gbs.active && gbs.f5Enabled && !inDebugMode"
+      },
+      {
+        "command": "gbs.runTests",
+        "key": "ctrl+shift+f7",
+        "when": "gbs.active"
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "gbs",
+        "required": [],
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "build",
+              "rebuild",
+              "buildAndTest",
+              "clean",
+              "test"
+            ],
+            "default": "build",
+            "description": "The gbs operation to run."
+          }
+        }
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "gbs",
+        "label": "gbs (resolves to C/C++)",
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Executable under gbs.out. Leave empty to pick one."
+              },
+              "args": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "description": "Arguments passed to the executable."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "executable",
+                  "test"
+                ],
+                "description": "Which kind of target to pick when program is omitted."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "gbs",
+            "request": "launch",
+            "name": "gbs: debug selected executable",
+            "program": "${command:gbs.pickExecutable}"
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "test": "node test/run-tests.js"
+  }
+}

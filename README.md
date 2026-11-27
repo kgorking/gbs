@@ -95,6 +95,12 @@ The following compilers can be used by `gbs` to build `gbs`:
 	#if 1//!defined(_WIN32) || defined(__CYGWIN__)
 	```
 
+## VS Code extension
+A companion extension lives in [`vscode-extension/`](vscode-extension/README.md).
+It adds F7 build, F5 debug, executable/test selection and generated C/C++
+IntelliSense configuration from gbs outputs without hand-editing `tasks.json` /
+`launch.json`.
+
 # Upcoming versions (not in a specific order)
 - Support package managers (vcpkg, conan, etc.)
 
