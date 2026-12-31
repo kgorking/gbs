@@ -11,6 +11,10 @@ const TASK_KINDS = [
     { kind: 'test', label: 'gbs: test (all, via gbs)' }
 ];
 
+// buildAndTest already runs `gbs ... build unittest`, so it must not trigger
+// the post-build test or benchmark runs a second time.
+const AUTO_RUN_TASK_KINDS = new Set(['build', 'rebuild']);
+
 function taskInfo(kind) {
     return TASK_KINDS.find((item) => item.kind === kind) || TASK_KINDS[0];
 }
@@ -29,7 +33,8 @@ function createTask(folder, state, kind = 'build') {
         { cwd: folder.uri.fsPath }
     );
 
-    const matcherOverride = gbs.getSettings(folder).get('problemMatcher', '');
+    const config = gbs.getSettings(folder);
+    const matcherOverride = config.get('problemMatcher', '');
     const matchers = gbs.problemMatchersFor(state && state.compiler, matcherOverride);
     const task = new vscode.Task(
         definition,
@@ -40,6 +45,11 @@ function createTask(folder, state, kind = 'build') {
         matchers
     );
     task.detail = `gbs ${gbs.buildArguments(state || {}, kind).join(' ')}`;
+    if (config.get('terminal.clear', true)) {
+        // VS Code clears the task terminal before starting the process, so
+        // repeated builds do not pile up old compiler output.
+        task.presentationOptions = Object.assign({}, task.presentationOptions, { clear: true });
+    }
     if (info.group) {
         task.group = info.isDefault
             ? { kind: info.group, isDefault: true }
@@ -82,4 +92,26 @@ function registerTaskProvider(context, getFolder, getState) {
     return disposable;
 }
 
-module.exports = { createTask, registerTaskProvider, TASK_KINDS };
+/** Decide whether a finished gbs process should trigger automatic tests. */
+function shouldRunTestsAfterBuild(definition, exitCode, enabled) {
+    if (!enabled || exitCode !== 0 || !definition || definition.type !== 'gbs') {
+        return false;
+    }
+    return AUTO_RUN_TASK_KINDS.has(definition.command || 'build');
+}
+
+/** Decide whether a finished gbs process should trigger automatic benchmarks. */
+function shouldRunBenchmarksAfterBuild(definition, exitCode, enabled) {
+    if (!enabled || exitCode !== 0 || !definition || definition.type !== 'gbs') {
+        return false;
+    }
+    return AUTO_RUN_TASK_KINDS.has(definition.command || 'build');
+}
+
+module.exports = {
+    createTask,
+    registerTaskProvider,
+    shouldRunTestsAfterBuild,
+    shouldRunBenchmarksAfterBuild,
+    TASK_KINDS
+};

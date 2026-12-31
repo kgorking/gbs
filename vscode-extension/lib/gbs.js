@@ -5,6 +5,7 @@ const path = require('path');
 const childProcess = require('child_process');
 const vscode = require('vscode');
 const { splitCommaList } = require('./util');
+const { normalizeListedEntry } = require('./listable');
 
 function stateKey(folder) {
     return `gbs:${folder ? folder.uri.fsPath : 'none'}`;
@@ -16,6 +17,8 @@ function defaultState() {
         configurations: [],
         executablePath: '',
         testPaths: [],
+        testCases: [],
+        benchmarkCases: [],
         runArgs: '',
         testArgs: ''
     };
@@ -55,6 +58,12 @@ function validateState(state, folder) {
         state.executablePath = '';
     }
     state.testPaths = (state.testPaths || []).filter(existsUnderOut);
+    state.testCases = (state.testCases || [])
+        .map(normalizeListedEntry)
+        .filter((entry) => entry && typeof entry.name === 'string' && existsUnderOut(entry.path));
+    state.benchmarkCases = (state.benchmarkCases || [])
+        .map(normalizeListedEntry)
+        .filter((entry) => entry && typeof entry.name === 'string' && entry.name && existsUnderOut(entry.path));
     return state;
 }
 
@@ -94,12 +103,14 @@ function resolveExecutable(folder) {
     }
     const root = folder.uri.fsPath;
     const configured = expandVariables(getSettings(folder).get('executable', ''), folder);
+    // Prefer the workspace's freshly built gbs over GBS_BIN, which can point at
+    // an old install and silently build with outdated behaviour.
     const candidates = [
         configured,
-        process.env.GBS_BIN,
         path.join(root, 'out', 'build', 'x64-debug', 'gbs.exe'),
         path.join(root, 'out', 'build', 'x64-release', 'gbs.exe'),
         path.join(root, 'out', 'build', 'x64-debug', 'gbs'),
+        process.env.GBS_BIN,
         path.join(root, 'gbs.exe'),
         path.join(root, 'gbs')
     ].filter(Boolean);
@@ -236,22 +247,43 @@ function buildArguments(state, kind) {
     return args;
 }
 
-/** Select built-in problem matchers for the active compiler(s). */
+const MATCHER_ALIASES = {
+    '$msvc': '$gbs-msvc',
+    '$mscompile': '$gbs-msvc',
+    'gbs-msvc': '$gbs-msvc',
+    '$gcc': '$gbs-gcc',
+    'gbs-gcc': '$gbs-gcc',
+    '$clang': '$gbs-clang',
+    'gbs-clang': '$gbs-clang'
+};
+
+function normalizeMatcher(name) {
+    const text = String(name || '').trim();
+    return MATCHER_ALIASES[text.toLowerCase()] || text;
+}
+
+/** Select the matchers contributed by this extension for the active compiler(s). */
 function problemMatchersFor(compiler, override) {
     if (override) {
-        return splitCommaList(override);
+        return splitCommaList(override).map(normalizeMatcher);
     }
 
     const names = splitCommaList(compiler)
         .map((descriptor) => descriptor.split(':')[0].split('/')[0]);
-    const matchers = names.map((name) =>
-        (name === 'clang' || name === 'gcc') ? '$gcc' : '$msVC'
-    );
+    const matchers = names.map((name) => {
+        if (name === 'clang') {
+            return '$gbs-clang';
+        }
+        if (name === 'gcc') {
+            return '$gbs-gcc';
+        }
+        return '$gbs-msvc';
+    });
     const unique = [...new Set(matchers)];
     if (unique.length > 0) {
         return unique;
     }
-    return [process.platform === 'win32' ? '$msVC' : '$gcc'];
+    return [process.platform === 'win32' ? '$gbs-msvc' : '$gbs-gcc'];
 }
 
 function problemMatcherFor(compiler, override) {

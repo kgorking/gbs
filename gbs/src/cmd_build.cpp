@@ -318,10 +318,10 @@ static task_ptr create_executeable(context const& ctx, compiler const& cl, task_
 static bool add_build_tasks(context& ctx, compiler const& cl, task_graph& graph, fs::path const& prefix) {
 	struct project_info {
 		fs::path dir;
-		bool is_lib = false;
 		fs::path name;
 		std::vector<fs::path> source_files;
 		std::vector<fs::path> test_files;
+		bool is_lib = false;
 		bool has_tests = false;
 	};
 

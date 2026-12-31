@@ -27,7 +27,7 @@
         "gbs.executable": {
           "type": "string",
           "default": "",
-          "description": "Path to the gbs executable. Supports ${workspaceFolder} and ${env:NAME}. Leave empty to auto-detect (GBS_BIN, out/build/x64-debug/gbs.exe, or PATH)."
+          "description": "Path to the gbs executable. Supports ${workspaceFolder} and ${env:NAME}. Leave empty to auto-detect (out/build/x64-debug/gbs.exe, GBS_BIN, or PATH)."
         },
         "gbs.compiler": {
           "type": "string",
@@ -58,12 +58,34 @@
         "gbs.problemMatcher": {
           "type": "string",
           "default": "",
-          "description": "Override the problem matcher used for gbs build tasks (eg. $msVC, $gcc, $clang). Empty picks one from the compiler."
+          "description": "Override the problem matcher used for gbs build tasks (eg. $gbs-msvc, $gbs-gcc, $gbs-clang). Empty picks one from the compiler."
+        },
+        "gbs.build.runTestsAfterBuild": {
+          "type": "boolean",
+          "scope": "resource",
+          "default": false,
+          "description": "Run tests automatically after a successful gbs build or rebuild. Uses the selected test case(s), or all discovered tests.* executables when none are selected. Does not duplicate 'gbs build unittest'."
+        },
+        "gbs.build.runBenchmarksAfterBuild": {
+          "type": "boolean",
+          "scope": "resource",
+          "default": false,
+          "description": "Run benchmarks automatically after a successful gbs build or rebuild. Uses the selected benchmark(s), or all discovered benchmarks when none are selected. Does not duplicate 'gbs build unittest'."
         },
         "gbs.intellisense.autoConfigure": {
           "type": "boolean",
           "default": true,
           "description": "Automatically generate .vscode/c_cpp_properties.json from the selected gbs compiler/configuration and rebuild its module search paths."
+        },
+        "gbs.terminal.reuse": {
+          "type": "boolean",
+          "default": true,
+          "description": "Reuse the gbs terminal for the same executable/test group instead of opening a new terminal each run."
+        },
+        "gbs.terminal.clear": {
+          "type": "boolean",
+          "default": true,
+          "description": "Clear the terminal before each gbs build/run/test invocation."
         },
         "gbs.keybindings.f5": {
           "type": "boolean",
@@ -152,7 +174,23 @@
       },
       {
         "command": "gbs.debugTests",
-        "title": "GBS: Debug a test..."
+        "title": "GBS: Debug selected test(s)"
+      },
+      {
+        "command": "gbs.selectBenchmarks",
+        "title": "GBS: Select benchmark(s)..."
+      },
+      {
+        "command": "gbs.runBenchmarks",
+        "title": "GBS: Run selected benchmark(s)"
+      },
+      {
+        "command": "gbs.toggleRunTestsAfterBuild",
+        "title": "GBS: Toggle run tests after build"
+      },
+      {
+        "command": "gbs.toggleRunBenchmarksAfterBuild",
+        "title": "GBS: Toggle run benchmarks after build"
       },
       {
         "command": "gbs.showMenu",
@@ -163,7 +201,12 @@
       {
         "command": "gbs.build",
         "key": "F7",
-        "when": "gbs.active && !gbs.building"
+        "when": "gbs.active"
+      },
+      {
+        "command": "gbs.rebuild",
+        "key": "ctrl+F7",
+        "when": "gbs.active"
       },
       {
         "command": "gbs.debug",
@@ -172,7 +215,17 @@
       },
       {
         "command": "gbs.runTests",
-        "key": "ctrl+shift+f7",
+        "key": "F6",
+        "when": "gbs.active"
+      },
+      {
+        "command": "gbs.debugTests",
+        "key": "shift+F5",
+        "when": "gbs.active && !inDebugMode"
+      },
+      {
+        "command": "gbs.runBenchmarks",
+        "key": "F8",
         "when": "gbs.active"
       }
     ],
@@ -193,6 +246,69 @@
             "default": "build",
             "description": "The gbs operation to run."
           }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "gbs-msvc",
+        "owner": "gbs",
+        "source": "cl",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": [
+          {
+            "regexp": "^(.+?)\\((\\d+)(?:,(\\d+))?\\):\\s+(?:fatal\\s+)?(warning|error)\\s+([A-Za-z]+\\d+):\\s+(.*)$",
+            "file": 1,
+            "line": 2,
+            "column": 3,
+            "severity": 4,
+            "code": 5,
+            "message": 6
+          },
+          {
+            "regexp": "^(.+?)\\s*:\\s+(?:fatal\\s+)?(warning|error)\\s+([A-Za-z]+\\d+):\\s+(.*)$",
+            "file": 1,
+            "severity": 2,
+            "code": 3,
+            "message": 4
+          }
+        ]
+      },
+      {
+        "name": "gbs-gcc",
+        "owner": "gbs",
+        "source": "gcc",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.*?):(\\d+):(\\d*):?\\s+(?:fatal\\s+)?(warning|error):\\s+(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      },
+      {
+        "name": "gbs-clang",
+        "owner": "gbs",
+        "source": "clang",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.*?):(\\d+):(\\d*):?\\s+(?:fatal\\s+)?(warning|error):\\s+(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
         }
       }
     ],

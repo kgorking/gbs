@@ -1,4 +1,4 @@
-﻿# Gorking Build System v0.21
+﻿# Gorking Build System v0.22
 
 A rule-based build system to automatically find source files and compile them. No need for build scripts.
 
@@ -97,8 +97,9 @@ The following compilers can be used by `gbs` to build `gbs`:
 
 ## VS Code extension
 A companion extension lives in [`vscode-extension/`](vscode-extension/README.md).
-It adds F7 build, F5 debug, executable/test selection and generated C/C++
-IntelliSense configuration from gbs outputs without hand-editing `tasks.json` /
+It adds F7 build, Ctrl+F7 rebuild, F5 debug, F6/F8 test/benchmark runs,
+executable/test/benchmark selection and generated C/C++ IntelliSense
+configuration from gbs outputs without hand-editing `tasks.json` /
 `launch.json`.
 
 # Upcoming versions (not in a specific order)

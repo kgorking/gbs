@@ -7,8 +7,16 @@ target discovery and keyboard shortcuts.
 ## Features
 
 - **F7** runs a `gbs` build task with the selected compiler(s)/configuration(s)
-  and problem matcher(s) (`$msVC`, `$gcc`). Multiple compilers are passed as a
-  single `cl=msvc,clang,...` argument, so gbs builds them concurrently.
+  and the extension's own problem matchers (`$gbs-msvc`, `$gbs-gcc`,
+  `$gbs-clang`). The task terminal is cleared before each build. Multiple
+  compilers are passed as a single `cl=msvc,clang,...` argument, so gbs builds
+  them concurrently. Enable `gbs.build.runTestsAfterBuild` and/or
+  `gbs.build.runBenchmarksAfterBuild` to automatically run tests or benchmarks
+  after a successful `build` or `rebuild`.
+- **Ctrl+F7** cleans and rebuilds with the same selected compiler(s)/configuration(s).
+- **F6** runs the selected test case(s); **F8** runs the selected benchmark(s).
+- **Shift+F5** debugs the selected test case(s). If cases from several test
+  executables are selected, it asks which one to debug.
 - **F5** debugs the selected executable (or asks you to pick one). It creates a
   `cppvsdbg` configuration for MSVC and a `cppdbg` configuration for gcc/clang,
   including WSL pipe transport when the output came from a WSL compiler.
@@ -16,23 +24,48 @@ target discovery and keyboard shortcuts.
   in the status bar.
 - **Select executable** discovers every linked executable under `gbs.out` and
   remembers your choice per workspace.
-- **Select test(s)** discovers `tests.<project>` executables and lets you pick
-  multiple. `GBS: Run selected test(s)` runs them in a terminal.
+- **Select test(s)** discovers the individual named test cases inside each
+  `tests.<project>` executable for the currently selected compiler/configuration
+  and shows the source file next to each name, so duplicate names stay
+  distinguishable. `GBS: Run selected test(s)` runs only those cases in a named
+  terminal that is reused on later runs instead of opening a new tab each time,
+  and clears it before each run. Older test binaries fall back to
+  executable-level selection.
+- **Select benchmark(s)** discovers the benchmarks registered with
+  `gs::benchmarking` in those same test executables and shows the source file
+  next to each name, so duplicate names stay distinguishable. `GBS: Run
+  selected benchmark(s)` runs only the chosen benchmarks in its own reusable
+  terminal. Executables built with an older `gstd` do not appear in the
+  benchmark picker.
 - **C/C++ IntelliSense** is generated from gbs's own response files and output
   directories. `.vscode/c_cpp_properties.json` gets the selected compiler path,
   includes, defines, C++ standard, gbs module search paths, and (for MSVC)
   `/ifcSearchDir` / `/stdIfcDir`. It is refreshed after builds and when the
   compiler/configuration changes.
-- Commands for rebuild, clean, build & run all tests, compiler/configuration
-  selection, IntelliSense configuration and argument entry are available from
-  the Command Palette and from the `gbs` status bar item.
+- Commands for rebuild, clean, build & run all tests, test/benchmark selection,
+  compiler/configuration selection, IntelliSense configuration and argument
+  entry are available from the Command Palette and from the `gbs` status bar
+  item.
 - Contributes a `gbs` build task provider and a `gbs` debug configuration type,
   so you can still use Tasks / `launch.json` if you prefer.
 
-> The test runner in this repository (`gs::testing::run_all_tests()`) does not
-> expose individual test-case filtering, so "select tests" means selecting
-> **test executables**. If a test binary accepts filter arguments, use
-> `GBS: Run selected test(s) with arguments...`.
+> Test and benchmark discovery use the `gs::testing` API. A test executable
+> built with the current `gstd` prints `gbs-test: <file>\t<name>` lines for
+> `--list-tests` and `gbs-benchmark: <file>\t<name>` lines for
+> `--list-benchmarks`; the extension runs selected tests with repeated
+> `--test <file>:<name>` arguments and selected benchmarks with repeated
+> `--benchmark <file>:<name>` arguments. Plain names still match every test or
+> benchmark with that name. `gs::testing` also exposes `list_tests()`,
+> `run_tests(names)`, and the matching `gs::benchmarking` functions for other
+> tools. The simplest test main is `int main(int argc, char** argv) { return
+> gs::testing::run_main(argc, argv); }`, which handles `--list-tests`,
+> `--list-benchmarks`, `--test <name>`, `--benchmark [name]`, and running
+> everything when no arguments are given. A name may be qualified as
+> `<file>:<name>` for either `--test` or `--benchmark`. The extension checks for
+> the `--list-tests` / `--list-benchmarks` tokens before running an executable,
+> so older binaries (which ignore unknown arguments and would run everything)
+> are not probed; tests fall back to a single executable-level entry and
+> benchmarks are simply omitted.
 
 ## Install (development)
 
@@ -67,7 +100,11 @@ extension offers to install it the first time you press F5.
 4. Press **F7** to build.
 5. Run `GBS: Select executable`, then **F5** to debug it or
    `GBS: Run selected executable` to run it.
-6. Run `GBS: Select test(s)`, then `Ctrl+Shift+F7` to run them.
+6. Run `GBS: Select test(s)`, pick individual named test cases, then press
+   **F6** to run them or **Shift+F5** to debug them.
+7. Run `GBS: Select benchmark(s)`, pick benchmarks, then press **F8** to run
+   them.
+8. Press **Ctrl+F7** to clean and rebuild.
 
 The status bar item shows the active compiler and executable. Click it for the
 full command menu.
@@ -114,9 +151,13 @@ headers.
 | `gbs.compiler` | `"msvc"` | Initial `cl=` descriptor(s); comma-separate for multiple compilers. |
 | `gbs.configurations` | `["debug","warnings"]` | Initial `config=` response files. |
 | `gbs.runArguments` | `""` | Arguments for the selected executable. |
-| `gbs.testArguments` | `""` | Arguments for the selected test executable(s). |
-| `gbs.problemMatcher` | `""` | Override the build task problem matcher. |
+| `gbs.testArguments` | `""` | Extra arguments appended after the selected test names. |
+| `gbs.problemMatcher` | `""` | Override the build task problem matcher (`$gbs-msvc`, `$gbs-gcc`, `$gbs-clang`). Older `$msVC` / `$gcc` / `$clang` values are mapped automatically. |
+| `gbs.build.runTestsAfterBuild` | `false` | Run tests after a successful `build` or `rebuild`. Uses selected test cases, or all `tests.*` executables matching the current compiler/configuration when none are selected. Does not duplicate `buildAndTest`. |
+| `gbs.build.runBenchmarksAfterBuild` | `false` | Run benchmarks after a successful `build` or `rebuild`. Uses selected benchmarks, or all benchmarks discovered in matching `tests.*` executables when none are selected. Does not duplicate `buildAndTest`. |
 | `gbs.intellisense.autoConfigure` | `true` | Regenerate the `gbs:` C/C++ configurations after builds and selection changes. |
+| `gbs.terminal.reuse` | `true` | Reuse the named terminal for each executable/test/benchmark group. Set to `false` to open a new terminal every run. |
+| `gbs.terminal.clear` | `true` | Clear the terminal with `Clear-Host` / `cls` / `clear` before each run, test, benchmark, and build task. |
 | `gbs.keybindings.f5` | `true` | Set to `false` to restore VS Code's normal F5 behaviour. |
 | `gbs.debug.miDebuggerPath` | `""` | gdb/lldb path for `cppdbg`. |
 | `gbs.debug.mimode` | `""` | `gdb` or `lldb` for native `cppdbg`. |
