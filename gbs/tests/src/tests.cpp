@@ -1,6 +1,5 @@
 import gs;
 
-int main() {
-	gs::testing::run_all_tests();
-	return 0;
+int main(int argc, char** argv) {
+	return gs::testing::run_main(argc, argv);
 }

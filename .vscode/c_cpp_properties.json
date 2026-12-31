@@ -1,0 +1,41 @@
+{
+  "version": 4,
+  "configurations": [
+    {
+      "name": "gbs: msvc",
+      "compilerPath": "C:\\Program Files\\Microsoft Visual Studio\\18\\Insiders\\VC\\Tools\\MSVC\\14.53\\bin\\HostX64\\x64\\cl.exe",
+      "compilerArgs": [
+        "/EHsc",
+        "/sdl",
+        "/std:c++23",
+        "/utf-8",
+        "/MT",
+        "/experimental:module",
+        "/ifcSearchDir",
+        "e:/source/repos/gbs/.vscode/gbs/modules/msvc/debug_warnings/1798725287431-21208-4",
+        "/stdIfcDir",
+        "e:/source/repos/gbs/.vscode/gbs/modules/msvc/debug_warnings/1798725287431-21208-4"
+      ],
+      "includePath": [
+        "e:/source/repos/gbs/gbs/inc",
+        "e:/source/repos/gbs/lib/d.lib2/inc",
+        "e:/source/repos/gbs/lib/headeronlylib/inc",
+        "e:/source/repos/gbs/lib/s.lib1/inc",
+        "${workspaceFolder}/**"
+      ],
+      "defines": [
+        "_MSVC_STL_HARDENING=1",
+        "_MSVC_STL_DESTRUCTOR_TOMBSTONES=1"
+      ],
+      "cStandard": "c17",
+      "cppStandard": "c++23",
+      "intelliSenseMode": "windows-msvc-x64",
+      "browse": {
+        "path": [
+          "${workspaceFolder}"
+        ],
+        "limitSymbolsToIncludedHeaders": false
+      }
+    }
+  ]
+}

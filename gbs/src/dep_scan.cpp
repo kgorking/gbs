@@ -17,6 +17,10 @@ auto extract_module_dependencies(compiler const& cl, std::filesystem::path path)
 	std::string line;
 	auto file = std::ifstream(path);
 	while (std::getline(file, line)) {
+		// Ignore a UTF-8 byte order mark at the start of the file.
+		if (line.starts_with("\xEF\xBB\xBF"))
+			line.erase(0, 3);
+
 		if (line.empty())
 			continue;
 

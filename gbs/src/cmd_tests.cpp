@@ -8,10 +8,10 @@
 namespace fs = std::filesystem;
 
 bool cmd_unittest(context& ctx, std::string_view args) {
-	if (ctx.get_config().empty()) {
+	/*if (ctx.get_config().empty()) {
 		std::println(std::cerr, "<gbs> No build configuration selected. Please set 'config=<...>' before running unittests.");
 		return false;
-	}
+	}*/
 
 	auto const& unittests = ctx.get_unittests();
 	if (unittests.empty()) {

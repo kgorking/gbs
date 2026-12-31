@@ -30,7 +30,7 @@ context::context(char const** envp) : env(envp) {
 			"/w14928 "     // illegal copy-initialization; more than one user-defined conversion has been implicitly applied 
 		},
 		{"_shared", "/nologo /EHsc /sdl /std:c++23 /FC /utf-8 /D_MSVC_STL_HARDENING=1 /D_MSVC_STL_DESTRUCTOR_TOMBSTONES=1"},
-		{"debug",   "/Zi /FS /Od /MT"},
+		{"debug",   "/Z7 /Od /MT"},
 		{"release", "/DNDEBUG /O2 /MT /GL"},
 		{"analyze", "/external:W0 /external:Ilib /external:anglebrackets /analyze:external- /analyze:WX- /analyze:plugin EspXEngine.dll"}
 	};
@@ -249,33 +249,55 @@ void context::fill_compiler_collection() {
 
 namespace {
 compiler const* find_compiler(compiler_collection const& all_compilers, std::string const& name, std::string_view version) {
-	if (name.empty() || !all_compilers.contains(name))
+	if (name.empty())
 		return nullptr;
 
-	auto const& named_compilers = all_compilers.at(name);
-	if (named_compilers.empty())
-		return nullptr;
+	auto const find_in = [&](std::vector<compiler> const& compilers) -> compiler const* {
+		if (compilers.empty())
+			return nullptr;
 
-	if (version.empty())
-		return &named_compilers.front();
+		if (version.empty())
+			return &compilers.front();
 
-	int major = 0, minor = 0, patch = 0;
-	auto const dots = std::count(version.begin(), version.end(), '.');
-	if (dots > 2)
-		return nullptr;
+		int major = 0, minor = 0, patch = 0;
+		auto const dots = std::count(version.begin(), version.end(), '.');
+		if (dots > 2)
+			return nullptr;
 
-	extract_compiler_version(version, major, minor, patch);
+		extract_compiler_version(version, major, minor, patch);
 
-	auto const it = std::ranges::find_if(named_compilers, [&](compiler const& c) {
-		switch (dots) {
-		default: return false;
-		case 2: return c.major == major && c.minor == minor && c.patch == patch;
-		case 1: return c.major == major && c.minor == minor;
-		case 0: return c.major == major;
-		}
-		});
+		auto const it = std::ranges::find_if(compilers, [&](compiler const& c) {
+			switch (dots) {
+			default: return false;
+			case 2: return c.major == major && c.minor == minor && c.patch == patch;
+			case 1: return c.major == major && c.minor == minor;
+			case 0: return c.major == major;
+			}
+			});
 
-	return it == named_compilers.end() ? nullptr : &*it;
+		return it == compilers.end() ? nullptr : &*it;
+	};
+
+	if (auto const it = all_compilers.find(name); it != all_compilers.end()) {
+		if (compiler const* match = find_in(it->second))
+			return match;
+	}
+
+	// Versioned compilers installed in WSL are stored under "name/distro".
+	// Try those groups in a stable order when the native group has no match.
+	std::vector<std::string_view> distro_groups;
+	for (auto const& [group_name, compilers] : all_compilers) {
+		if (group_name.starts_with(name) && group_name.size() > name.size() && group_name[name.size()] == '/' && !compilers.empty())
+			distro_groups.push_back(group_name);
+	}
+	std::ranges::sort(distro_groups);
+
+	for (std::string_view const group_name : distro_groups) {
+		if (compiler const* match = find_in(all_compilers.at(std::string{ group_name })))
+			return match;
+	}
+
+	return nullptr;
 }
 } // namespace
 

@@ -1,4 +1,4 @@
-﻿# Gorking Build System v0.21
+﻿# Gorking Build System v0.22
 
 A rule-based build system to automatically find source files and compile them. No need for build scripts.
 
@@ -71,21 +71,14 @@ The following commands are supported:
 * `clean` cleans the build output folder (`gbs.out`).
     * Uses same format as `config`.
 	* TODO: only clean specified configuration (`=<configuration>`).
-* `unittest=<args>` Runs built unittests.
-    * `args` are passed verbatim to the unittest executables.
+* `tests=<args>` Runs tests.
+    * `args` are passed verbatim to the test executable.
 * `get_cl=<compiler>:<major.minor.patch>` Downloads the compiler with at least the specified version. Supports clang and gcc.
 	* This also sets the compiler for subsequent commands, as if `cl=...` was used.
 * `enum_cl` Enumerates installed compilers.
 * `ide=<ide name>` Generates **tasks.vs.json** for the specified IDE.
     * Supported IDEs are `vscode` and `vs`.
 	* Example: `gbs ide=vs` will let a folder to be opened in Visual Studio and allow the user to right-click a folder and have several build options available, without needing a project or solution.
-* _TODO_ `new=<project_name>` Creates a new project with the specified name in the current directory.
-	* If no name is specified, the current directory name is used.
-    * The project will have the following structure:
-		* `src` - source files for main executeable
-		* `lib` - libraries
-		* `unittest` - unit tests
-		* `deps` - dependencies ?
 
 # Supported compilers
 The following compilers can be used by `gbs` to build `gbs`:
@@ -102,9 +95,15 @@ The following compilers can be used by `gbs` to build `gbs`:
 	#if 1//!defined(_WIN32) || defined(__CYGWIN__)
 	```
 
+## VS Code extension
+A companion extension lives in [`vscode-extension/`](vscode-extension/README.md).
+It adds F7 build, Ctrl+F7 rebuild, F5 debug, F6/F8 test/benchmark runs,
+executable/test/benchmark selection and generated C/C++ IntelliSense
+configuration from gbs outputs without hand-editing `tasks.json` /
+`launch.json`.
+
 # Upcoming versions (not in a specific order)
 - Support package managers (vcpkg, conan, etc.)
-- Use GCC on WSL
 
 ## Todo
 - [x] Concurrent compilations of multiple different compilers. `cl=gcc,clang,msvc` compiles with all three compilers at once.

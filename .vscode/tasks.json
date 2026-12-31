@@ -1,0 +1,34 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "cmake: build gbs (x64-debug)",
+      "type": "process",
+      "command": "cmd.exe",
+      "args": [
+        "/c",
+        "\"C:\\Program Files\\Microsoft Visual Studio\\18\\Insiders\\VC\\Auxiliary\\Build\\vcvars64.bat\" && cmake --build out\\build\\x64-debug --target gbs"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": ["$msVC"],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "gbs: build self (MSVC debug+warnings)",
+      "type": "process",
+      "command": "${workspaceFolder}/out/build/x64-debug/gbs.exe",
+      "args": ["cl=msvc", "config=debug,warnings", "build"],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "dependsOn": ["cmake: build gbs (x64-debug)"],
+      "problemMatcher": [],
+      "group": "build"
+    }
+  ]
+}
